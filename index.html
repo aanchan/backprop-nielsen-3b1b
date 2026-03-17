@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scalar → Vector Backprop</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#fff;--bg2:#f5f4f0;--bg3:#e8e6de;
+    --text:#1a1a18;--text2:#5f5e5a;--text3:#888780;
+    --b:rgba(0,0,0,.13);--b2:rgba(0,0,0,.22);
+    --purple:#534AB7;--pbg:#EEEDFE;--pdk:#3C3489;
+    --coral:#D85A30;--cbg:#FAECE7;--cdk:#711B13;
+    --teal:#0F6E56;--tbg:#E1F5EE;--tdk:#085041;
+    --amber:#BA7517;--abg:#FAEEDA;--adk:#633806;
+    --r:10px;--sans:system-ui,-apple-system,sans-serif;--mono:ui-monospace,monospace
+  }
+  @media(prefers-color-scheme:dark){
+    :root{
+      --bg:#1c1c1a;--bg2:#252523;--bg3:#2e2e2c;
+      --text:#e8e6de;--text2:#9c9a92;--text3:#6b6a64;
+      --b:rgba(255,255,255,.12);--b2:rgba(255,255,255,.22);
+      --purple:#8f89e0;--pbg:#26215C;--pdk:#CECBF6;
+      --coral:#F09B7B;--cbg:#4A1B0C;--cdk:#F5C4B3;
+      --teal:#5DCAA5;--tbg:#04342C;--tdk:#9FE1CB;
+      --amber:#EF9F27;--abg:#412402;--adk:#FAC775
+    }
+  }
+  body{font-family:var(--sans);background:var(--bg);color:var(--text);min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:32px 16px 64px}
+  h1{font-size:22px;font-weight:500;margin-bottom:4px}
+  .sub{font-size:14px;color:var(--text2);margin-bottom:28px}
+  .card{background:var(--bg);border:.5px solid var(--b2);border-radius:var(--r);padding:24px 28px;width:100%;max-width:760px}
+  .step{display:none}.step.active{display:block}
+  .sh{font-size:11px;font-weight:500;color:var(--text3);letter-spacing:.08em;text-transform:uppercase;margin-bottom:14px}
+  .bt{font-size:14px;color:var(--text2);line-height:1.75;margin:8px 0 12px}
+  .eq{background:var(--bg2);border:.5px solid var(--b);border-radius:6px;padding:12px 16px;margin:8px 0;overflow-x:auto}
+  .eq.hl{border-left:3px solid var(--purple)}
+  .er{display:flex;align-items:center;gap:14px;padding:8px 0;border-bottom:.5px solid var(--b)}
+  .er:last-child{border:none}
+  .el{font-size:12px;color:var(--text2);min-width:126px;flex-shrink:0}
+  .el span{font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;margin-right:5px}
+  .lp{background:var(--pbg);color:var(--pdk)}.lc{background:var(--cbg);color:var(--cdk)}
+  .lt{background:var(--tbg);color:var(--tdk)}.la{background:var(--abg);color:var(--adk)}
+  .pr{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  .pl{font-size:12px;padding:4px 10px;border-radius:20px;border:.5px solid}
+  .plp{background:var(--pbg);color:var(--pdk);border-color:var(--purple)}
+  .plc{background:var(--cbg);color:var(--cdk);border-color:var(--coral)}
+  .pt{font-size:13px;color:var(--text2);line-height:2}
+  table.cmp{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
+  table.cmp td{padding:7px 8px;border-bottom:.5px solid var(--b);vertical-align:middle}
+  table.cmp tr:last-child td{border:none}
+  table.cmp td:first-child{color:var(--text2);width:18%;font-size:12px}
+  table.cmp thead td{font-weight:500;font-size:12px;color:var(--text3);padding-bottom:6px}
+  table.cmp .eq{margin:0;padding:7px 10px}
+  .ki{background:var(--pbg);border-left:3px solid var(--purple);border-radius:0 6px 6px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:var(--pdk);line-height:1.7}
+  nav{display:flex;align-items:center;gap:10px;margin-top:20px;padding-top:16px;border-top:.5px solid var(--b)}
+  nav button{font-family:var(--sans);font-size:13px;padding:6px 16px;background:var(--bg);border:.5px solid var(--b2);border-radius:6px;color:var(--text);cursor:pointer;transition:background .15s}
+  nav button:hover:not(:disabled){background:var(--bg2)}
+  nav button:disabled{opacity:.35;cursor:default}
+  .dots{display:flex;gap:6px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--bg3);transition:background .2s}
+  .dot.on{background:var(--purple)}
+  .sl{font-size:12px;color:var(--text3);margin-left:2px}
+  .fn{max-width:760px;font-size:12px;color:var(--text3);margin-top:18px;text-align:center;line-height:1.7}
+  .katex{font-size:1.05em}
+</style>
+</head>
+<body>
+<h1>Scalar → Vector Backprop</h1>
+<p class="sub">Bridging the 3Blue1Brown intuition with Michael Nielsen's matrix notation</p>
+
+<div class="card">
+<div id="steps">
+
+<!-- STEP 0: scalar picture -->
+<div class="step active" id="s0">
+  <p class="sh">Step 1 — The scalar picture (3b1b)</p>
+  <svg width="100%" viewBox="0 0 680 175" style="margin:4px 0 10px">
+    <defs><marker id="ar0" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+    <!-- nodes -->
+    <circle cx="90"  cy="88" r="28" fill="var(--pbg)" stroke="var(--purple)" stroke-width=".7"/>
+    <text x="90"  y="84" text-anchor="middle" font-size="13" fill="var(--pdk)" font-family="Georgia,serif" font-style="italic">a</text>
+    <text x="90"  y="99" text-anchor="middle" font-size="9"  fill="var(--purple)" font-family="Georgia,serif">(L−1)</text>
+    <line x1="118" y1="88" x2="274" y2="88" stroke="var(--text3)" stroke-width="1.5" marker-end="url(#ar0)"/>
+    <rect x="176" y="68" width="68" height="28" rx="5" fill="var(--abg)" stroke="var(--amber)" stroke-width=".5"/>
+    <text x="210" y="84" text-anchor="middle" font-size="13" fill="var(--adk)" font-family="Georgia,serif" font-style="italic">w</text>
+    <text x="226" y="77" text-anchor="middle" font-size="9"  fill="var(--amber)" font-family="Georgia,serif">(L)</text>
+    <circle cx="302" cy="88" r="28" fill="var(--cbg)" stroke="var(--coral)" stroke-width=".7"/>
+    <text x="302" y="84" text-anchor="middle" font-size="13" fill="var(--cdk)" font-family="Georgia,serif" font-style="italic">z</text>
+    <text x="302" y="99" text-anchor="middle" font-size="9"  fill="var(--coral)" font-family="Georgia,serif">(L)</text>
+    <line x1="330" y1="88" x2="386" y2="88" stroke="var(--text3)" stroke-width="1.5" marker-end="url(#ar0)"/>
+    <text x="358" y="80" text-anchor="middle" font-size="14" fill="var(--text3)" font-family="Georgia,serif" font-style="italic">σ</text>
+    <circle cx="414" cy="88" r="28" fill="var(--tbg)" stroke="var(--teal)" stroke-width=".7"/>
+    <text x="414" y="84" text-anchor="middle" font-size="13" fill="var(--tdk)" font-family="Georgia,serif" font-style="italic">a</text>
+    <text x="414" y="99" text-anchor="middle" font-size="9"  fill="var(--teal)" font-family="Georgia,serif">(L)</text>
+    <line x1="442" y1="88" x2="510" y2="88" stroke="var(--text3)" stroke-width="1.5" marker-end="url(#ar0)"/>
+    <circle cx="536" cy="88" r="26" fill="var(--bg2)" stroke="var(--b2)" stroke-width=".5"/>
+    <text x="536" y="92" text-anchor="middle" font-size="14" fill="var(--text)" font-family="Georgia,serif" font-style="italic">C₀</text>
+    <!-- labels -->
+    <text x="90"  y="138" text-anchor="middle" font-size="11" fill="var(--text3)">prev layer</text>
+    <text x="302" y="138" text-anchor="middle" font-size="11" fill="var(--text3)">weighted sum</text>
+    <text x="414" y="138" text-anchor="middle" font-size="11" fill="var(--text3)">activation</text>
+    <text x="536" y="134" text-anchor="middle" font-size="11" fill="var(--text3)">cost</text>
+  </svg>
+  <p class="bt">3b1b applies the chain rule to one neuron at a time, giving the gradient of a single weight:</p>
+  <div class="eq" id="eq00"></div>
+  <p class="bt">3b1b names <span style="color:var(--coral);font-style:italic">∂C₀/∂z<sup>(l)</sup></span> the "error" at neuron j — how sensitive is cost to that neuron's weighted input? Defining it as <strong>δ</strong>:</p>
+  <div class="eq" id="eq01"></div>
+  <p class="bt">This is the scalar version of Nielsen's BP4. Every weight gets its own equation — the vector form computes all of them at once.</p>
+</div>
+
+<!-- STEP 1: stack into vectors -->
+<div class="step" id="s1">
+  <p class="sh">Step 2 — Stack neurons into vectors</p>
+  <svg width="100%" viewBox="0 0 680 250" style="margin:4px 0 10px">
+    <defs><marker id="ar1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+    <!-- connection lines (drawn first, behind neurons) -->
+    <line x1="104" y1="72"  x2="336" y2="101" stroke="var(--coral)" stroke-width="1.8" opacity=".55"/>
+    <line x1="104" y1="72"  x2="336" y2="159" stroke="var(--teal)"  stroke-width=".9"  opacity=".45"/>
+    <line x1="104" y1="130" x2="336" y2="101" stroke="var(--teal)"  stroke-width="1.4" opacity=".55"/>
+    <line x1="104" y1="130" x2="336" y2="159" stroke="var(--coral)" stroke-width=".8"  opacity=".4"/>
+    <line x1="104" y1="188" x2="336" y2="101" stroke="var(--coral)" stroke-width="1.0" opacity=".45"/>
+    <line x1="104" y1="188" x2="336" y2="159" stroke="var(--teal)"  stroke-width="1.6" opacity=".55"/>
+    <!-- w label floating centre -->
+    <rect x="196" y="106" width="68" height="32" rx="6" fill="var(--abg)" stroke="var(--amber)" stroke-width=".5"/>
+    <text x="230" y="122" text-anchor="middle" font-size="14" fill="var(--adk)" font-family="Georgia,serif" font-style="italic">w</text>
+    <text x="246" y="115" text-anchor="middle" font-size="9"  fill="var(--amber)" font-family="Georgia,serif">(l)</text>
+    <!-- left neurons (drawn on top of lines) -->
+    <circle cx="82" cy="72"  r="22" fill="var(--pbg)" stroke="var(--purple)" stroke-width=".7"/>
+    <text x="82" y="68"  text-anchor="middle" font-size="11" fill="var(--pdk)" font-family="Georgia,serif" font-style="italic">a</text>
+    <text x="82" y="80"  text-anchor="middle" font-size="9"  fill="var(--purple)" font-family="Georgia,serif">₁</text>
+    <circle cx="82" cy="130" r="22" fill="var(--pbg)" stroke="var(--purple)" stroke-width=".7"/>
+    <text x="82" y="126" text-anchor="middle" font-size="11" fill="var(--pdk)" font-family="Georgia,serif" font-style="italic">a</text>
+    <text x="82" y="138" text-anchor="middle" font-size="9"  fill="var(--purple)" font-family="Georgia,serif">₂</text>
+    <circle cx="82" cy="188" r="22" fill="var(--pbg)" stroke="var(--purple)" stroke-width=".7"/>
+    <text x="82" y="184" text-anchor="middle" font-size="11" fill="var(--pdk)" font-family="Georgia,serif" font-style="italic">a</text>
+    <text x="82" y="196" text-anchor="middle" font-size="9"  fill="var(--purple)" font-family="Georgia,serif">₃</text>
+    <!-- z neurons -->
+    <circle cx="358" cy="101" r="22" fill="var(--cbg)" stroke="var(--coral)" stroke-width=".7"/>
+    <text x="358" y="97"  text-anchor="middle" font-size="11" fill="var(--cdk)" font-family="Georgia,serif" font-style="italic">z</text>
+    <text x="358" y="109" text-anchor="middle" font-size="9"  fill="var(--coral)" font-family="Georgia,serif">₁</text>
+    <circle cx="358" cy="159" r="22" fill="var(--cbg)" stroke="var(--coral)" stroke-width=".7"/>
+    <text x="358" y="155" text-anchor="middle" font-size="11" fill="var(--cdk)" font-family="Georgia,serif" font-style="italic">z</text>
+    <text x="358" y="167" text-anchor="middle" font-size="9"  fill="var(--coral)" font-family="Georgia,serif">₂</text>
+    <!-- sigma arrow -->
+    <line x1="380" y1="130" x2="436" y2="130" stroke="var(--text3)" stroke-width="1.5" marker-end="url(#ar1)"/>
+    <text x="408" y="122" text-anchor="middle" font-size="14" fill="var(--text3)" font-family="Georgia,serif" font-style="italic">σ</text>
+    <!-- a output neurons -->
+    <circle cx="460" cy="101" r="22" fill="var(--tbg)" stroke="var(--teal)" stroke-width=".7"/>
+    <text x="460" y="97"  text-anchor="middle" font-size="11" fill="var(--tdk)" font-family="Georgia,serif" font-style="italic">a</text>
+    <text x="460" y="109" text-anchor="middle" font-size="9"  fill="var(--teal)" font-family="Georgia,serif">₁</text>
+    <circle cx="460" cy="159" r="22" fill="var(--tbg)" stroke="var(--teal)" stroke-width=".7"/>
+    <text x="460" y="155" text-anchor="middle" font-size="11" fill="var(--tdk)" font-family="Georgia,serif" font-style="italic">a</text>
+    <text x="460" y="167" text-anchor="middle" font-size="9"  fill="var(--teal)" font-family="Georgia,serif">₂</text>
+    <!-- vector brackets & layer labels -->
+    <text x="38" y="82"  font-size="40" fill="var(--purple)" opacity=".4" font-family="Georgia,serif">[</text>
+    <text x="38" y="136" font-size="20" fill="var(--purple)" opacity=".4">·</text>
+    <text x="38" y="196" font-size="40" fill="var(--purple)" opacity=".4" font-family="Georgia,serif">]</text>
+    <text x="16" y="128" text-anchor="middle" font-size="12" fill="var(--purple)" font-family="Georgia,serif" font-style="italic">a</text>
+    <text x="16" y="140" text-anchor="middle" font-size="9"  fill="var(--purple)" font-family="Georgia,serif">(l−1)</text>
+    <text x="82"  y="228" text-anchor="middle" font-size="11" fill="var(--text3)">layer (l−1)</text>
+    <text x="358" y="200" text-anchor="middle" font-size="11" fill="var(--coral)">z</text>
+    <text x="368" y="194" font-size="8" fill="var(--coral)" font-family="Georgia,serif">(l)</text>
+    <text x="460" y="200" text-anchor="middle" font-size="11" fill="var(--teal)">a</text>
+    <text x="470" y="194" font-size="8" fill="var(--teal)" font-family="Georgia,serif">(l)</text>
+    <text x="230" y="95" text-anchor="middle" font-size="10" fill="var(--text3)">each line = one weight</text>
+  </svg>
+  <p class="bt">All neurons in layer (l) share the same weight matrix <strong>w<sup>(l)</sup></strong>. Every connection you see is one entry of that matrix. Written as a single matrix–vector product:</p>
+  <div class="eq" id="eq10"></div>
+  <p class="bt">σ applied element-wise: <strong>a<sup>(l)</sup> = σ(z<sup>(l)</sup>)</strong> means "apply σ to every scalar in z<sup>(l)</sup>." The line colours above show that each z neuron is a weighted sum of <em>all</em> previous activations — that's exactly a row of w<sup>(l)</sup> dotted with a<sup>(l−1)</sup>.</p>
+</div>
+
+<!-- STEP 2: delta vector -->
+<div class="step" id="s2">
+  <p class="sh">Step 3 — Vectorize the error (δ)</p>
+  <p class="bt">In the scalar picture, δ<sub>j</sub><sup>(l)</sup> is the error at one neuron. Stack all of them into a column vector:</p>
+  <div class="eq" id="eq20"></div>
+  <p class="bt">How do errors flow backward? Each δ<sub>j</sub><sup>(l)</sup> depends on every neuron in layer (l+1) that j feeds into:</p>
+  <div class="eq" id="eq21"></div>
+  <p class="bt">That sum-over-k is a matrix–vector product. The weights w<sub>kj</sub><sup>(l+1)</sup> are the (k,j) entries of w<sup>(l+1)</sup>, so summing over k means multiplying by (w<sup>(l+1)</sup>)<sup>T</sup>:</p>
+  <div class="eq hl" id="eq22"></div>
+  <p class="bt">The ⊙ (Hadamard product) is element-wise multiplication — the scalar chain rule applied simultaneously to every neuron.</p>
+  <div class="pr">
+    <span class="pl plp" id="pl1"></span>
+    <span class="pt">← "how much does each z<sup>(l)</sup> affect the next layer's errors?"</span>
+  </div>
+  <div class="pr">
+    <span class="pl plc" id="pl2"></span>
+    <span class="pt">← chain rule through σ, applied element-wise</span>
+  </div>
+</div>
+
+<!-- STEP 3: four equations -->
+<div class="step" id="s3">
+  <p class="sh">Step 4 — Nielsen's four equations (matrix form)</p>
+  <div style="margin:4px 0">
+    <div class="er">
+      <div class="el"><span class="lc">BP1</span>output error</div>
+      <div style="flex:1" class="eq" id="ebp1"></div>
+    </div>
+    <div class="er">
+      <div class="el"><span class="lp">BP2</span>backprop</div>
+      <div style="flex:1" class="eq" id="ebp2"></div>
+    </div>
+    <div class="er">
+      <div class="el"><span class="lt">BP3</span>bias grad</div>
+      <div style="flex:1" class="eq" id="ebp3"></div>
+    </div>
+    <div class="er">
+      <div class="el"><span class="la">BP4</span>weight grad</div>
+      <div style="flex:1" class="eq" id="ebp4"></div>
+    </div>
+  </div>
+  <p class="bt"><strong>BP3</strong> is trivial: ∂z<sub>j</sub>/∂b<sub>j</sub> = 1, so the entire bias gradient vector equals δ<sup>l</sup>.</p>
+  <p class="bt"><strong>BP4</strong> is the key one. Scalar form: ∂C/∂w<sub>jk</sub><sup>(l)</sup> = a<sub>k</sub><sup>(l−1)</sup>δ<sub>j</sub><sup>(l)</sup>. Every (j,k) combination is one entry of the outer product δ<sup>l</sup>(a<sup>l−1</sup>)<sup>T</sup> — a matrix whose (j,k) entry is exactly that product. BP4 writes all n×m scalar equations as one matrix expression.</p>
+</div>
+
+<!-- STEP 4: comparison -->
+<div class="step" id="s4">
+  <p class="sh">Step 5 — Side-by-side: same algorithm, different notation</p>
+  <table class="cmp">
+    <thead><tr><td></td><td>Scalar — 3b1b: uses <em>( )</em> around layer index</td><td>Vector — Nielsen: bare index</td></tr></thead>
+    <tr>
+      <td>Forward</td>
+      <td><div class="eq" id="cs0"></div></td>
+      <td><div class="eq" id="cv0"></div></td>
+    </tr>
+    <tr>
+      <td>Output error</td>
+      <td><div class="eq" id="cs1"></div></td>
+      <td><div class="eq" id="cv1"></div></td>
+    </tr>
+    <tr>
+      <td>Backprop error</td>
+      <td><div class="eq" id="cs2"></div></td>
+      <td><div class="eq" id="cv2"></div></td>
+    </tr>
+    <tr>
+      <td>Weight grad</td>
+      <td><div class="eq" id="cs3"></div></td>
+      <td><div class="eq" id="cv3"></div></td>
+    </tr>
+  </table>
+  <div class="ki">
+    The right column is not a different algorithm — it's the same numbers as the left, written as one matrix expression instead of n² scalar ones. The transpose in BP4 arises because δ<sup>l</sup> is (n×1) and a<sup>l−1</sup> is (m×1), so their outer product is (n×m) — exactly the shape of w<sup>l</sup>. The only notation difference is 3b1b writes layer indices in parentheses; Nielsen does not.
+  </div>
+</div>
+
+</div><!-- /steps -->
+  <nav>
+    <button id="pb" onclick="move(-1)" disabled>← Prev</button>
+    <div class="dots" id="dots"></div>
+    <button id="nb" onclick="move(1)">Next →</button>
+    <span class="sl" id="sl">1 / 5</span>
+  </nav>
+</div>
+
+<p class="fn">Three things to remember: (1) The transpose in BP2 is because weights map forward, so their transpose maps backward. (2) ⊙ is element-wise — each neuron chains through its own σ′. (3) BP4's outer product is just every δ<sub>j</sub>·a<sub>k</sub> pair written as a matrix.</p>
+
+<script>
+const r=(id,tex,d)=>{const el=document.getElementById(id);if(el)katex.render(tex,el,{throwOnError:false,displayMode:!!d})};
+
+// Step 0
+r('eq00','\\frac{\\partial C_0}{\\partial w^{(L)}} = \\underbrace{\\frac{\\partial z^{(L)}}{\\partial w^{(L)}}}_{a^{(L-1)}} \\cdot \\underbrace{\\frac{\\partial a^{(L)}}{\\partial z^{(L)}}}_{\\sigma\'(z^{(L)})} \\cdot \\underbrace{\\frac{\\partial C_0}{\\partial a^{(L)}}}_{2(a^{(L)}-y)} \\;=\\; a^{(L-1)}\\,\\sigma\'(z^{(L)})\\,2(a^{(L)}-y)',true);
+r('eq01','\\delta_j^{(L)} \\;=\\; \\frac{\\partial C_0}{\\partial z_j^{(L)}} \\qquad\\Longrightarrow\\qquad \\frac{\\partial C_0}{\\partial w_{jk}^{(L)}} \\;=\\; \\delta_j^{(L)}\\, a_k^{(L-1)}',true);
+
+// Step 1
+r('eq10','z^{(l)} = w^{(l)}\\,a^{(l-1)} + b^{(l)}',true);
+
+// Step 2
+r('eq20','\\boldsymbol{\\delta}^{(l)} = \\bigl[\\delta_1^{(l)},\\;\\delta_2^{(l)},\\;\\ldots,\\;\\delta_n^{(l)}\\bigr]^T',true);
+r('eq21','\\delta_j^{(l)} = \\sigma\'\\!\\left(z_j^{(l)}\\right) \\sum_k w_{kj}^{(l+1)}\\,\\delta_k^{(l+1)}',true);
+r('eq22','\\boldsymbol{\\delta}^{(l)} = \\Bigl(\\bigl(w^{(l+1)}\\bigr)^T \\boldsymbol{\\delta}^{(l+1)}\\Bigr) \\odot \\sigma\'\\!\\left(z^{(l)}\\right)',true);
+katex.render('\\bigl(w^{(l+1)}\\bigr)^T \\boldsymbol{\\delta}^{(l+1)}',document.getElementById('pl1'),{throwOnError:false});
+katex.render('\\odot\\;\\sigma\'\\!(z^{(l)})',document.getElementById('pl2'),{throwOnError:false});
+
+// Step 3
+r('ebp1','\\delta^L = \\nabla_a C \\odot \\sigma\'(z^L)',true);
+r('ebp2','\\delta^l = \\bigl((w^{l+1})^T \\delta^{l+1}\\bigr) \\odot \\sigma\'(z^l)',true);
+r('ebp3','\\frac{\\partial C}{\\partial b^l_j} = \\delta^l_j',true);
+r('ebp4','\\frac{\\partial C}{\\partial w^l_{jk}} = a^{l-1}_k\\,\\delta^l_j',true);
+
+// Step 4 comparison
+r('cs0','z_j^{(l)} = \\displaystyle\\sum_k w_{jk}^{(l)} a_k^{(l-1)} + b_j^{(l)}',true);
+r('cv0','z^l = w^l a^{l-1} + b^l',true);
+r('cs1','\\delta_j^{(L)} = \\dfrac{\\partial C_0}{\\partial a_j^{(L)}}\\,\\sigma\'(z_j^{(L)})',true);
+r('cv1','\\delta^L = \\nabla_a C \\odot \\sigma\'(z^L)',true);
+r('cs2','\\delta_j^{(l)} = \\sigma\'(z_j^{(l)})\\!\\displaystyle\\sum_k w_{kj}^{(l+1)}\\delta_k^{(l+1)}',true);
+r('cv2','\\delta^l = (w^{l+1})^T\\delta^{l+1} \\odot \\sigma\'(z^l)',true);
+r('cs3','\\dfrac{\\partial C_0}{\\partial w_{jk}^{(l)}} = a_k^{(l-1)}\\,\\delta_j^{(l)}',true);
+r('cv3','\\dfrac{\\partial C}{\\partial w^l} = \\delta^l\\,(a^{l-1})^T',true);
+
+// Stepper
+const N=5,steps=document.querySelectorAll('.step'),dotsEl=document.getElementById('dots');
+for(let i=0;i<N;i++){const d=document.createElement('div');d.className='dot'+(i===0?' on':'');dotsEl.appendChild(d);}
+let cur=0;
+function move(d){
+  steps[cur].classList.remove('active');dotsEl.children[cur].classList.remove('on');
+  cur=Math.max(0,Math.min(N-1,cur+d));
+  steps[cur].classList.add('active');dotsEl.children[cur].classList.add('on');
+  document.getElementById('pb').disabled=cur===0;
+  document.getElementById('nb').disabled=cur===N-1;
+  document.getElementById('sl').textContent=(cur+1)+' / '+N;
+}
+document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1);});
+</script>
+</body>
+</html>
